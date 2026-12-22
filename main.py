@@ -1,8 +1,10 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from espncricinfo.player import Player
+from espncricinfo.match import Match
 import requests
 from bs4 import BeautifulSoup
+import re
 
 app = FastAPI()
 
@@ -44,20 +46,43 @@ def get_live_scores():
 
         for item in soup.find_all("item"):
             title = item.find("title").get_text(strip=True) if item.find("title") else "Unknown Match"
-            link_tag = item.find("link")
-            link = link_tag.get_text(strip=True) if link_tag else ""
-            desc_tag = item.find("description")
-            desc = desc_tag.get_text(strip=True) if desc_tag else "Live / Recent"
-            match_id = link.split("/")[-1].replace(".html", "") if link else ""
+            raw_item = str(item)
+            guid_tag = item.find("guid")
+            guid_text = guid_tag.get_text(strip=True) if guid_tag else ""
+
+            id_match = re.search(r"(\d{6,})", guid_text) or re.search(r"(\d{6,})", raw_item)
+            match_id = id_match.group(1) if id_match else ""
 
             matches.append({
                 "id": match_id,
                 "title": title,
                 "status": "Live / Recent",
-                "scores_raw": [desc] if desc and desc != title else []
+                "url": guid_text if guid_text.startswith("http") else f"https://www.espncricinfo.com/matches/engine/match/{match_id}.html" if match_id else ""
             })
 
         return {"count": len(matches), "matches": matches[:25]}
     except Exception as e:
         return {"error": str(e), "matches": []}
-        
+
+@app.get("/scorecard/{match_id}")
+def get_scorecard(match_id: int):
+    try:
+        m = Match(match_id)
+        return {
+            "id": match_id,
+            "description": getattr(m, "description", ""),
+            "status": getattr(m, "status", ""),
+            "result": getattr(m, "result", ""),
+            "toss_decision": getattr(m, "toss_decision", ""),
+            "team_1": getattr(m, "team_1_abbreviation", "") or getattr(m, "team_1", ""),
+            "team_2": getattr(m, "team_2_abbreviation", "") or getattr(m, "team_2", ""),
+            "innings": getattr(m, "innings", []),
+            "current_summary": getattr(m, "current_summary", ""),
+            "url": f"https://www.espncricinfo.com/matches/engine/match/{match_id}.html"
+        }
+    except Exception as e:
+        return {
+            "id": match_id,
+            "error": str(e),
+            "url": f"https://www.espncricinfo.com/matches/engine/match/{match_id}.html"
+        }
