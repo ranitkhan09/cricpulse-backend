@@ -36,32 +36,28 @@ def get_player(player_id: int):
 
 @app.get("/live")
 def get_live_scores():
-    url = "https://www.cricbuzz.com/cricket-match/live-scores"
+    url = "https://static.cricinfo.com/rss/livescores.xml"
     try:
         res = requests.get(url, headers=HEADERS, timeout=10)
         soup = BeautifulSoup(res.text, "html.parser")
         matches = []
 
-        for card in soup.select(".cb-mtch-lst.cb-col.cb-col-100.cb-tms-itm"):
-            title_el = card.select_one("a.text-hvr-underline")
-            if not title_el:
-                continue
-            title = title_el.get_text(strip=True)
-            href = title_el.get("href", "")
-            match_id = href.split("/")[2] if len(href.split("/")) > 2 else ""
-
-            status_el = card.select_one(".cb-text-live, .cb-text-complete, .cb-text-preview")
-            status = status_el.get_text(strip=True) if status_el else "Scheduled"
-
-            scores = [s.get_text(" ", strip=True) for s in card.select(".cb-hmscg-tm-nm, .cb-ovr-flo")]
+        for item in soup.find_all("item"):
+            title = item.find("title").get_text(strip=True) if item.find("title") else "Unknown Match"
+            link_tag = item.find("link")
+            link = link_tag.get_text(strip=True) if link_tag else ""
+            desc_tag = item.find("description")
+            desc = desc_tag.get_text(strip=True) if desc_tag else "Live / Recent"
+            match_id = link.split("/")[-1].replace(".html", "") if link else ""
 
             matches.append({
                 "id": match_id,
                 "title": title,
-                "status": status,
-                "scores_raw": [s for s in scores if s][:4]
+                "status": "Live / Recent",
+                "scores_raw": [desc] if desc and desc != title else []
             })
 
-        return {"count": len(matches), "matches": matches[:20]}
+        return {"count": len(matches), "matches": matches[:25]}
     except Exception as e:
         return {"error": str(e), "matches": []}
+        
